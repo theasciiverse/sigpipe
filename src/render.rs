@@ -466,6 +466,11 @@ fn too_small(buf: &mut Buffer, area: Rect) {
 /// A screen with the logo and a panel of text (the versus lobby).
 pub fn draw_lobby(buf: &mut Buffer, area: Rect, lines: &Lines, t: f32) {
     fill(buf, area, BG);
+    // a long panel (a ticket on a small terminal) gets the whole screen
+    if lines.len() as u16 + 4 > area.height.saturating_sub(8) {
+        panel(buf, area, lines);
+        return;
+    }
     let top = area.y + 1;
     for (i, row) in LOGO.iter().enumerate() {
         centered(buf, area, top + i as u16, row, bold(AMBER));
@@ -548,7 +553,7 @@ pub fn draw_title(buf: &mut Buffer, area: Rect, hi: i64, last: Option<i64>, hove
         "lay a piece: Space, Enter or click",
         "fast flow: F    pause: P    mute: M    back: Esc",
         "gamepad: d-pad, A lay, X fast, Start pause",
-        "versus is on the LAN: host on one machine, join from another",
+        "versus: on the LAN, or from anywhere with the host's ticket",
     ];
     for (i, h) in help.iter().enumerate() {
         centered(buf, area, top + 14 + i as u16, h, style(DIM));

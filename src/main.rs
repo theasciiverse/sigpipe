@@ -24,7 +24,7 @@ use engine::{Event, Game, Level, Phase};
 use input::{Act, Input};
 use log::{debug, info};
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{self, DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture};
+use ratatui::crossterm::event::{self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture};
 use ratatui::crossterm::execute;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -33,7 +33,7 @@ use proto::{Msg, RoundEnd};
 use render::{bold, style, Hud, Lines, AMBER, DIM, GREEN, RED, TEXT};
 use std::cmp::Ordering;
 use versus::{Stage, Versus};
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -70,6 +70,8 @@ struct App {
     vs: Option<Versus>,
     /// The title button under the mouse.
     hover: Option<usize>,
+    /// Text for the terminal to put on the clipboard (OSC 52), once.
+    clip: Option<String>,
 }
 
 fn seed() -> u64 {
@@ -82,6 +84,47 @@ fn hi_path() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
     Some(base.join("sigpipe").join("hiscore"))
 }
+
+/// Where the host's invite ticket is written, to copy from a file.
+fn ticket_path() -> Option<PathBuf> {
+    hi_path().map(|p| p.with_file_name("ticket.txt"))
+}
+
+fn save_ticket(t: &str) {
+    let Some(p) = ticket_path() else { return };
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&p, format!("{t}\n")) {
+        log::warn!("could not save the ticket to {}: {e}", p.display());
+    }
+}
+
+/// A ticket in lines short enough for the lobby panel (spaces and breaks
+/// are ignored when it's pasted back).
+fn ticket_lines(t: &str, width: usize) -> Vec<String> {
+    t.chars().collect::<Vec<_>>().chunks(width.max(1)).map(|c| c.iter().collect()).collect()
+}
+
+/// A path for the screen: the home folder as `~`, and cut from the front
+/// when it's still longer than `max`.
+fn short_path(p: &std::path::Path, max: usize) -> String {
+    let mut s = p.display().to_string();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
+        && let Ok(rest) = p.strip_prefix(&home)
+    {
+        s = format!("~/{}", rest.display());
+    }
+    let n = s.chars().count();
+    if n > max {
+        s = format!("...{}", s.chars().skip(n + 3 - max).collect::<String>());
+    }
+    s
+}
+
+const TICKET_W: usize = 64;
+/// No real ticket comes near this; it stops a runaway paste.
+const TICKET_MAX: usize = 2048;
 
 fn load_hi() -> i64 {
     hi_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| s.trim().parse().ok()).unwrap_or(0)
@@ -112,6 +155,7 @@ impl App {
             heard: 0,
             vs: None,
             hover: None,
+            clip: None,
         }
     }
 
@@ -304,6 +348,45 @@ impl App {
         let Some(vs) = self.vs.as_mut() else { return false };
         match (self.screen, a) {
             (_, Act::Mute | Act::Quit) => false,
+            (Screen::Lobby, Act::Ticket) if vs.stage == Stage::Browsing => {
+                vs.stage = Stage::Ticket;
+                vs.typed.clear();
+                vs.note.clear();
+                info!("versus: typing a ticket");
+                true
+            }
+            (Screen::Lobby, Act::Char(c)) if vs.stage == Stage::Ticket => {
+                if !c.is_whitespace() && vs.typed.len() < TICKET_MAX {
+                    vs.typed.push(c);
+                }
+                true
+            }
+            (Screen::Lobby, Act::Erase) if vs.stage == Stage::Ticket => {
+                vs.typed.pop();
+                true
+            }
+            (Screen::Lobby, Act::Ok) if vs.stage == Stage::Ticket => {
+                let typed = vs.typed.clone();
+                if vs.join_ticket(&typed) {
+                    self.audio.play(Sfx::Select);
+                } else {
+                    self.audio.play(Sfx::Denied);
+                }
+                true
+            }
+            (Screen::Lobby, Act::Back) if vs.stage == Stage::Ticket => {
+                vs.stage = Stage::Browsing;
+                vs.note.clear();
+                true
+            }
+            (Screen::Lobby, Act::Copy) if vs.stage == Stage::Hosting => {
+                if let Some(t) = &vs.ticket {
+                    self.clip = Some(t.clone());
+                    vs.note = "ticket copied (if your terminal allows it)".into();
+                    info!("versus: ticket copied to the clipboard");
+                }
+                true
+            }
             (Screen::Lobby, Act::Move(engine::Dir::Up)) => {
                 vs.pick = vs.pick.saturating_sub(1);
                 true
@@ -354,6 +437,11 @@ impl App {
             }
             _ => false,
         }
+    }
+
+    /// The ticket box is open, so keys are typed, not played.
+    fn text_mode(&self) -> bool {
+        self.screen == Screen::Lobby && self.vs.as_ref().is_some_and(|v| v.stage == Stage::Ticket)
     }
 
     /// Out of the match, back to the title; dropping the network closes it.
@@ -414,6 +502,11 @@ impl App {
         let Some(vs) = self.vs.as_mut() else { return };
         match e {
             Evt::Hosting => vs.note = "waiting for a rival on the LAN...".into(),
+            Evt::Ticket(t) => {
+                save_ticket(&t);
+                vs.ticket = Some(t);
+                vs.note = "waiting for a rival, on the LAN or by ticket...".into();
+            }
             Evt::Connected => vs.note = "connected, waiting for the host...".into(),
             Evt::Failed(why) => {
                 vs.stage = Stage::Gone;
@@ -524,7 +617,39 @@ impl App {
                 l.push(line("host a versus match", bold(GREEN)));
                 l.push(line("", style(TEXT)));
                 l.push(line(&vs.note, style(TEXT)));
-                l.push(line(&format!("others see it as \"{}\" under C", vs.me), style(DIM)));
+                l.push(line(&format!("on the LAN they see \"{}\" under C", vs.me), style(DIM)));
+                l.push(line("", style(TEXT)));
+                match &vs.ticket {
+                    Some(t) => {
+                        l.push(line("from anywhere else, send them this ticket (C, then T):", style(DIM)));
+                        for row in ticket_lines(t, TICKET_W) {
+                            l.push(line(&row, style(GREEN)));
+                        }
+                        if let Some(p) = ticket_path() {
+                            l.push(line(&format!("also in {}", short_path(&p, TICKET_W - 8)), style(DIM)));
+                        }
+                    }
+                    None => l.push(line("making a ticket for internet play...", style(DIM))),
+                }
+            }
+            Stage::Ticket => {
+                l.push(line("join by ticket", bold(GREEN)));
+                l.push(line("", style(TEXT)));
+                l.push(line("paste the host's ticket (or type it):", style(DIM)));
+                let mut rows = ticket_lines(&vs.typed, TICKET_W);
+                if rows.last().is_none_or(|r| r.chars().count() >= TICKET_W) {
+                    rows.push(String::new());
+                }
+                let last = rows.len() - 1;
+                for (i, mut row) in rows.into_iter().enumerate() {
+                    if i == last {
+                        row.push('▌');
+                    }
+                    l.push(line(&row, style(GREEN)));
+                }
+                if !vs.note.is_empty() {
+                    l.push(line(&vs.note, style(RED)));
+                }
             }
             Stage::Browsing => {
                 l.push(line("versus matches on the LAN", bold(GREEN)));
@@ -556,7 +681,10 @@ impl App {
         }
         l.push(line("", style(TEXT)));
         let keys = match vs.stage {
-            Stage::Browsing if !vs.found.is_empty() => "Enter: join      Esc: back",
+            Stage::Browsing if !vs.found.is_empty() => "Enter: join    T: by ticket    Esc: back",
+            Stage::Browsing => "T: join by ticket    Esc: back",
+            Stage::Ticket => "Enter: dial    Esc: back",
+            Stage::Hosting if vs.ticket.is_some() => "Y: copy the ticket    Esc: back",
             Stage::Gone => "Enter or Esc: back",
             _ => "Esc: back",
         };
@@ -774,18 +902,44 @@ fn main() -> io::Result<()> {
         shot(secs.parse().unwrap_or(0.0), level, seed, (arg("--moves").unwrap_or(""), &deal), size.unwrap_or((80, 24)), arg("--screen"), cells);
         return Ok(());
     }
-    run(level)
+    let start = if args.iter().any(|a| a == "--host") {
+        Start::Host
+    } else if let Some(t) = arg("--join") {
+        if let Err(why) = net::decode_ticket(t) {
+            eprintln!("sigpipe: {why}");
+            std::process::exit(2);
+        }
+        Start::Join(t.to_string())
+    } else {
+        Start::Title
+    };
+    run(level, start)
 }
 
-fn run(level: u32) -> io::Result<()> {
+/// Where a run begins: the title, or straight into a versus lobby.
+enum Start {
+    Title,
+    Host,
+    Join(String),
+}
+
+fn run(level: u32, start: Start) -> io::Result<()> {
     let mut terminal = ratatui::init();
-    execute!(io::stdout(), EnableMouseCapture, EnableFocusChange)?;
+    execute!(io::stdout(), EnableMouseCapture, EnableFocusChange, EnableBracketedPaste)?;
     info!("start, level {level}");
     let muted = std::env::args().any(|a| a == "--mute");
     let mut app = App::new(level, load_hi(), Audio::new(muted));
-    // --level skips the title
-    if level > 1 {
-        app.start_level(level, 0);
+    match start {
+        // --level skips the title
+        Start::Title if level > 1 => app.start_level(level, 0),
+        Start::Title => {}
+        Start::Host => app.act(Act::Host),
+        Start::Join(t) => {
+            let mut vs = Versus::browse();
+            vs.join_ticket(&t);
+            app.vs = Some(vs);
+            app.screen = Screen::Lobby;
+        }
     }
     let mut input = Input::new();
     let mut last = Instant::now();
@@ -799,6 +953,14 @@ fn run(level: u32) -> io::Result<()> {
         input.poll_pads(now);
         for a in std::mem::take(&mut input.acts) {
             app.act(a);
+        }
+        // the ticket box takes the keys from the next frame on
+        input.text = app.text_mode();
+        if let Some(text) = app.clip.take() {
+            // OSC 52: the terminal puts it on the clipboard, where it allows it
+            let mut out = io::stdout();
+            let _ = write!(out, "\x1b]52;c;{}\x07", data_encoding::BASE64.encode(text.as_bytes()));
+            let _ = out.flush();
         }
         if app.quit {
             break Ok(());
@@ -817,7 +979,7 @@ fn run(level: u32) -> io::Result<()> {
             break Err(e);
         }
     };
-    let _ = execute!(io::stdout(), DisableMouseCapture, DisableFocusChange);
+    let _ = execute!(io::stdout(), DisableMouseCapture, DisableFocusChange, DisableBracketedPaste);
     ratatui::restore();
     info!("quit");
     result
@@ -884,5 +1046,52 @@ fn shot(secs: f32, level: u32, seed: u64, (moves, deal): (&str, &[engine::Piece]
     for y in 0..h {
         let row: String = (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect();
         println!("{}", row.trim_end());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app() -> App {
+        let mut a = App::new(1, 0, Audio::new(true));
+        a.area = Rect::new(0, 0, 80, 24);
+        a
+    }
+
+    #[test]
+    fn a_ticket_is_typed_erased_and_checked() {
+        let mut a = app();
+        a.act(Act::Join);
+        a.act(Act::Ticket);
+        assert!(a.text_mode());
+        for c in "nonsense x".chars() {
+            a.act(Act::Char(c));
+        }
+        a.act(Act::Erase);
+        assert_eq!(a.vs.as_ref().unwrap().typed, "nonsense");
+        a.act(Act::Ok);
+        let vs = a.vs.as_ref().unwrap();
+        assert_eq!(vs.stage, Stage::Ticket, "a bad ticket keeps the box open");
+        assert_eq!(vs.note, "that isn't a SIGPIPE ticket");
+        a.act(Act::Back);
+        assert!(!a.text_mode());
+        assert_eq!(a.vs.as_ref().unwrap().stage, Stage::Browsing);
+    }
+
+    #[test]
+    fn paths_are_shortened_for_the_panel() {
+        let p = PathBuf::from("/very/long/folder/name/that/goes/on/and/on/sigpipe/ticket.txt");
+        let s = short_path(&p, 30);
+        assert_eq!(s.chars().count(), 30);
+        assert!(s.starts_with("...") && s.ends_with("sigpipe/ticket.txt"));
+    }
+
+    #[test]
+    fn a_long_ticket_is_split_for_the_panel() {
+        let t: String = "x".repeat(150);
+        let rows = ticket_lines(&t, TICKET_W);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.concat(), t);
     }
 }

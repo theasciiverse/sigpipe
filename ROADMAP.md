@@ -29,8 +29,9 @@ and numbers still a first proposal. 1.0.0 is when everything below is in.
 
 - [ ] Versus on two physical machines on a real LAN (so far only tested with
   two copies on one machine)
-- [ ] Versus over the internet: an iroh ticket to paste, since the LAN
-  beacon can't cross networks
+- [x] Versus over the internet: an iroh ticket to paste, since the LAN
+  beacon can't cross networks (V shows it, C then T takes it; `--host`,
+  `--join TICKET`)
 - [ ] A way into versus with a gamepad (V and C are keyboard only)
 
 ## 1.0.0

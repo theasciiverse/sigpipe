@@ -8,7 +8,7 @@ out, then stay ahead of the green data as it creeps along, a note higher with
 every segment. Loop it through crossovers, split it with tees, slow it with
 buffers, sink it in `nul`. Let it reach an open end and that's the signal:
 `cat: write error: Broken pipe`, `[exit 141]`. Endless levels, each one
-tighter, and versus on the local network.
+tighter, and versus on the local network or across the internet.
 
 ## Play
 
@@ -33,14 +33,27 @@ Fits an 80x24 terminal.
 | P | pause |
 | M | sound on or off |
 | Esc / Q | back / quit |
-| V / C (title) | host / join a versus match on the local network |
+| V / C (title) | host / join a versus match |
+| T (joining) | join by the host's invite ticket instead of the local network |
+| Y (hosting) | copy the invite ticket to the clipboard |
+
+## Versus
+
+Press V to host. Anyone on your local network presses C and picks your
+match from the list. Anyone else, anywhere, needs your invite ticket: the
+host's screen shows it a few seconds after V (it is also saved as
+`ticket.txt` beside the hi score), Y copies it where the terminal allows,
+and you send it to them however you like. They press C, then T, paste it
+and press Enter. `sigpipe --host` and `sigpipe --join TICKET` do the same
+from the command line.
 
 Gamepad: d-pad moves, bottom button lays, left or top button or right
 trigger for fast flow, Start pauses.
 
 ## Options
 
-`--level N` starts at level N, `--mute` starts silent.
+`--level N` starts at level N, `--mute` starts silent, `--host` hosts a
+versus match, `--join TICKET` joins one by its ticket.
 
 Session log for bug reports: `RUST_LOG=debug sigpipe 2>sigpipe.log`
 

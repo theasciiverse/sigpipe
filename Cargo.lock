@@ -3868,6 +3868,7 @@ dependencies = [
 name = "sigpipe"
 version = "0.3.1"
 dependencies = [
+ "data-encoding",
  "env_logger",
  "gilrs",
  "iroh",

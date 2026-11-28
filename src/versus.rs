@@ -1,4 +1,5 @@
-//! A versus match over iroh: two players on the same LAN, the same board and
+//! A versus match over iroh: two players on the same LAN (or anywhere, by an
+//! invite ticket the host pastes to the rival), the same board and
 //! the same bag each round, racing side by side, each pipe they lay sending
 //! junk to the other (Tetrix's attack model).
 //!
@@ -12,7 +13,7 @@
 
 use crate::engine::View;
 use crate::lan;
-use crate::net::{Cmd, Evt, Net};
+use crate::net::{self, Cmd, Evt, Net};
 use crate::proto::{Msg, RoundEnd};
 use log::info;
 use std::cmp::Ordering;
@@ -29,6 +30,8 @@ pub enum Stage {
     Hosting,
     /// Guest, picking a match from the LAN.
     Browsing,
+    /// Guest, typing or pasting the host's invite ticket.
+    Ticket,
     /// Guest, dialling the picked host.
     Joining,
     /// In the match (rounds run on the app's own screens).
@@ -47,6 +50,10 @@ pub struct Versus {
     listener: Option<lan::Listener>,
     pub found: Vec<lan::Found>,
     pub pick: usize,
+    /// Host: the invite ticket, once the network has one.
+    pub ticket: Option<String>,
+    /// Guest: the ticket typed or pasted so far.
+    pub typed: String,
     pub round: u32,
     /// Rounds won: mine, theirs.
     pub wins: [u32; 2],
@@ -80,6 +87,8 @@ impl Versus {
             listener: None,
             found: Vec::new(),
             pick: 0,
+            ticket: None,
+            typed: String::new(),
             round: 0,
             wins: [0; 2],
             me_ready: false,
@@ -117,6 +126,26 @@ impl Versus {
         if let Some(l) = &self.listener {
             self.found = l.hosts();
             self.pick = self.pick.min(self.found.len().saturating_sub(1));
+        }
+    }
+
+    /// Guest: dial a host by its invite ticket (typed, pasted, or given on
+    /// the command line). A bad ticket leaves the stage alone and says why.
+    pub fn join_ticket(&mut self, ticket: &str) -> bool {
+        match net::decode_ticket(ticket) {
+            Ok(addr) => {
+                info!("versus: joining by ticket, host {}", addr.id);
+                self.net = Some(Net::join(addr, self.me.clone()));
+                self.listener = None;
+                self.stage = Stage::Joining;
+                self.note = "dialling the host...".into();
+                true
+            }
+            Err(why) => {
+                info!("versus: ticket refused: {why}");
+                self.note = why;
+                false
+            }
         }
     }
 

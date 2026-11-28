@@ -3,6 +3,9 @@
 //! click lays) and every gamepad (d-pad or stick to move with repeat, A to lay, X,
 //! Y or a shoulder for fast flow, Start to pause, B to go back).
 //!
+//! While a ticket is being typed (`text` set), keys are characters, not moves,
+//! and a paste arrives as characters too.
+//!
 //! Every raw event is logged at debug level before it turns into an action.
 //!
 //! Pads are read straight from the system, so they would drive a game sitting
@@ -33,6 +36,13 @@ pub enum Act {
     /// Title: host a versus match, or connect to one.
     Host,
     Join,
+    /// Lobby: join by typing or pasting an invite ticket.
+    Ticket,
+    /// Lobby: copy the host's ticket to the clipboard.
+    Copy,
+    /// A character typed or pasted into the ticket box, and erasing one.
+    Char(char),
+    Erase,
     Back,
     Quit,
     /// The mouse over a screen cell, and whether it clicked there.
@@ -49,6 +59,8 @@ const STICK_DEADZONE: f32 = 0.5;
 
 pub struct Input {
     pub acts: Vec<Act>,
+    /// The ticket box has the keyboard: keys are characters.
+    pub text: bool,
     /// The terminal has focus (as far as it tells us).
     #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
     focused: bool,
@@ -72,6 +84,7 @@ impl Input {
     pub fn new() -> Input {
         Input {
             acts: Vec::new(),
+            text: false,
             focused: true,
             #[cfg(feature = "gamepad")]
             gilrs: match gilrs::Gilrs::new() {
@@ -105,6 +118,17 @@ impl Input {
                     self.acts.push(Act::Quit);
                     return;
                 }
+                if self.text {
+                    let act = match k.code {
+                        KeyCode::Char(c) if !k.modifiers.contains(KeyModifiers::CONTROL) => Act::Char(c),
+                        KeyCode::Backspace => Act::Erase,
+                        KeyCode::Enter => Act::Ok,
+                        KeyCode::Esc => Act::Back,
+                        _ => return,
+                    };
+                    self.acts.push(act);
+                    return;
+                }
                 let act = match k.code {
                     KeyCode::Up | KeyCode::Char('w' | 'W' | 'k' | 'K') => Act::Move(Dir::Up),
                     KeyCode::Down | KeyCode::Char('s' | 'S' | 'j' | 'J') => Act::Move(Dir::Down),
@@ -116,11 +140,19 @@ impl Input {
                     KeyCode::Char('m' | 'M') => Act::Mute,
                     KeyCode::Char('v' | 'V') => Act::Host,
                     KeyCode::Char('c' | 'C') => Act::Join,
+                    KeyCode::Char('t' | 'T') => Act::Ticket,
+                    KeyCode::Char('y' | 'Y') => Act::Copy,
                     KeyCode::Esc | KeyCode::Backspace => Act::Back,
                     KeyCode::Char('q' | 'Q') => Act::Quit,
                     _ => return,
                 };
                 self.acts.push(act);
+            }
+            Event::Paste(text) => {
+                debug!("paste of {} characters", text.chars().count());
+                if self.text {
+                    self.acts.extend(text.chars().map(Act::Char));
+                }
             }
             Event::FocusLost | Event::FocusGained => {
                 self.focused = ev == Event::FocusGained;

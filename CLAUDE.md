@@ -92,6 +92,13 @@ loop, headless shots).
   columns or wider, otherwise their progress sits in the status line. Tested
   2026-10-05 with two instances on one machine: discovery, joining, rounds,
   results, junk landing, the side-by-side view.
+- **Versus over the internet** (2026-11-28): the host's lobby shows an invite
+  ticket (`sigpipe` plus the iroh address in base32, with a relay once one
+  answers, about 180 characters; also written to `ticket.txt` beside the hi
+  score; Y copies it by OSC 52). The rival presses C, then T, and pastes it
+  (bracketed paste; spaces and line breaks are ignored). `--host` and `--join
+  TICKET` do the same. Tested with two instances dialling by a pasted ticket,
+  and by a test that dials through the relay alone (`cargo test -- --ignored`).
 - Pads are ignored while the terminal reports it has lost focus: David was
   playing another game with the same pad and SIGPIPE, open in another window,
   took the presses (2026-10-05).
