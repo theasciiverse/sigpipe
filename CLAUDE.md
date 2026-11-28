@@ -99,6 +99,11 @@ loop, headless shots).
   (bracketed paste; spaces and line breaks are ignored). `--host` and `--join
   TICKET` do the same. Tested with two instances dialling by a pasted ticket,
   and by a test that dials through the relay alone (`cargo test -- --ignored`).
+- Versus from a pad (2026-11-28): on the title, left and right walk the four
+  buttons (highlighted as under the mouse) and A presses the picked one; Enter
+  or A with nothing picked still starts a run. Joining by ticket needs a
+  keyboard to paste; LAN versus is pad-only from start to finish. Tested with a
+  virtual Xbox 360 pad made through uinput.
 - Pads are ignored while the terminal reports it has lost focus: David was
   playing another game with the same pad and SIGPIPE, open in another window,
   took the presses (2026-10-05).

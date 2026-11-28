@@ -552,7 +552,7 @@ pub fn draw_title(buf: &mut Buffer, area: Rect, hi: i64, last: Option<i64>, hove
         "move: arrows, WASD, hjkl or the mouse",
         "lay a piece: Space, Enter or click",
         "fast flow: F    pause: P    mute: M    back: Esc",
-        "gamepad: d-pad, A lay, X fast, Start pause",
+        "gamepad: d-pad, A lay, X fast, Start pause, left/right: menu",
         "versus: on the LAN, or from anywhere with the host's ticket",
     ];
     for (i, h) in help.iter().enumerate() {

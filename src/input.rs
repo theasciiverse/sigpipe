@@ -1,7 +1,8 @@
 //! Controls: keyboard (arrows, WASD or hjkl to move, Space or Enter to lay, F for
 //! fast flow, P to pause, M to mute, Esc to go back), the mouse (the cursor follows it, a
 //! click lays) and every gamepad (d-pad or stick to move with repeat, A to lay, X,
-//! Y or a shoulder for fast flow, Start to pause, B to go back).
+//! Y or a shoulder for fast flow, Start to pause, B to go back; on the title, left
+//! and right walk the buttons and A presses one).
 //!
 //! While a ticket is being typed (`text` set), keys are characters, not moves,
 //! and a paste arrives as characters too.

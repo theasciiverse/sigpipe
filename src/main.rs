@@ -68,8 +68,10 @@ struct App {
     heard: u32,
     /// A versus match, from its lobby on.
     vs: Option<Versus>,
-    /// The title button under the mouse.
+    /// The title button under the mouse, or picked with the arrows or a pad.
     hover: Option<usize>,
+    /// `hover` was picked with the arrows or a pad, so Enter or A presses it.
+    keyed: bool,
     /// Text for the terminal to put on the clipboard (OSC 52), once.
     clip: Option<String>,
 }
@@ -155,6 +157,7 @@ impl App {
             heard: 0,
             vs: None,
             hover: None,
+            keyed: false,
             clip: None,
         }
     }
@@ -201,11 +204,33 @@ impl App {
                 self.quit = true;
             }
             (Screen::Title, Act::Ok) => {
+                if self.keyed && let Some(i) = self.hover {
+                    // a button picked with the arrows or a pad
+                    let act = render::title_buttons(self.area)[i].2;
+                    self.keyed = false;
+                    self.hover = None;
+                    if act != Act::Ok {
+                        return self.act(act);
+                    }
+                }
                 self.audio.play(Sfx::Select);
                 self.start_level(1, 0);
             }
+            (Screen::Title, Act::Move(d @ (engine::Dir::Left | engine::Dir::Right))) => {
+                let n = render::title_buttons(self.area).len();
+                let i = match (self.hover.filter(|_| self.keyed), d) {
+                    (None, engine::Dir::Left) => n - 1,
+                    (None, _) => 0,
+                    (Some(i), engine::Dir::Left) => (i + n - 1) % n,
+                    (Some(i), _) => (i + 1) % n,
+                };
+                self.hover = Some(i);
+                self.keyed = true;
+                debug!("title: picked {}", render::title_buttons(self.area)[i].1);
+            }
             (Screen::Title, Act::Back) => self.quit = true,
             (Screen::Title, Act::Point { x, y, click }) => {
+                self.keyed = false;
                 let buttons = render::title_buttons(self.area);
                 self.hover = buttons.iter().position(|(r, ..)| r.contains((x, y).into()));
                 if click && let Some(i) = self.hover {
@@ -1052,11 +1077,44 @@ fn shot(secs: f32, level: u32, seed: u64, (moves, deal): (&str, &[engine::Piece]
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine::Dir;
 
     fn app() -> App {
         let mut a = App::new(1, 0, Audio::new(true));
         a.area = Rect::new(0, 0, 80, 24);
         a
+    }
+
+    /// A pad has no V or C: right on the title walks the buttons, A presses.
+    #[test]
+    fn a_pad_reaches_versus_from_the_title() {
+        let mut a = app();
+        a.act(Act::Move(Dir::Right));
+        a.act(Act::Move(Dir::Right));
+        assert_eq!(render::title_buttons(a.area)[a.hover.unwrap()].2, Act::Host);
+        a.act(Act::Ok);
+        assert_eq!(a.screen, Screen::Lobby);
+        assert!(a.vs.as_ref().is_some_and(|v| v.host));
+        a.act(Act::Back);
+        assert_eq!(a.screen, Screen::Title);
+
+        a.act(Act::Move(Dir::Left));
+        a.act(Act::Move(Dir::Left));
+        assert_eq!(render::title_buttons(a.area)[a.hover.unwrap()].2, Act::Join);
+        a.act(Act::Ok);
+        assert!(a.vs.as_ref().is_some_and(|v| v.stage == Stage::Browsing));
+    }
+
+    #[test]
+    fn enter_on_the_title_still_runs_unless_a_button_was_picked() {
+        let mut a = app();
+        a.act(Act::Point { x: 0, y: 0, click: false });
+        a.act(Act::Ok);
+        assert_eq!(a.screen, Screen::Card);
+        let mut a = app();
+        a.act(Act::Move(Dir::Right));
+        a.act(Act::Ok);
+        assert_eq!(a.screen, Screen::Card, "the first button is the run itself");
     }
 
     #[test]

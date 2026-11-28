@@ -48,7 +48,10 @@ and press Enter. `sigpipe --host` and `sigpipe --join TICKET` do the same
 from the command line.
 
 Gamepad: d-pad moves, bottom button lays, left or top button or right
-trigger for fast flow, Start pauses.
+trigger for fast flow, Start pauses. On the title, left and right pick
+run, host, join or quit and the bottom button presses it; in the lobby the
+d-pad picks a match on the local network and the bottom button joins, so a
+match on the local network needs no keyboard at all.
 
 ## Options
 
