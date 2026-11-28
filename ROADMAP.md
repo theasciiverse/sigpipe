@@ -1,7 +1,7 @@
 # Roadmap
 
-SIGPIPE is at 0.3.0 (2026-10-28): the first playable cut, with its rules
-and numbers still a first proposal. 1.0.0 is when everything below is in.
+SIGPIPE is at 0.4.0 (2026-11-28): playable, with versus on the LAN and
+over the internet; its rules and numbers are still a first proposal. 1.0.0 is when everything below is in.
 
 ## 0.3.0: built
 
@@ -19,21 +19,21 @@ and numbers still a first proposal. 1.0.0 is when everything below is in.
   default (Windows Gaming Input) only reports to a program with a focused
   window of its own, which a terminal game never has
 
-## 0.4.0: the rules settled
+## 0.4.0: versus anywhere (2026-11-28)
 
-- [ ] Play the first cut and tune its numbers: countdown, flow speed, required
-  length, locked cells, scores, the piece bag
-- [ ] Rules approved, and the "first proposal" notes in `CLAUDE.md` updated
-
-## 0.5.0: versus anywhere
-
-- [ ] Versus on two physical machines on a real LAN (so far only tested with
-  two copies on one machine)
 - [x] Versus over the internet: an iroh ticket to paste, since the LAN
   beacon can't cross networks (V shows it, C then T takes it; `--host`,
   `--join TICKET`)
 - [x] A way into versus with a gamepad (V and C are keyboard only): left and
   right walk the title's buttons, A presses one
+
+## 0.5.0: the rules settled
+
+- [ ] Play the first cut and tune its numbers: countdown, flow speed, required
+  length, locked cells, scores, the piece bag
+- [ ] Rules approved, and the "first proposal" notes in `CLAUDE.md` updated
+- [ ] Versus on two physical machines on a real LAN (so far only tested with
+  two copies on one machine)
 
 ## 1.0.0
 
